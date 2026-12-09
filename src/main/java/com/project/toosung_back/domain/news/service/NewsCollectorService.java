@@ -69,6 +69,7 @@ public class NewsCollectorService {
                 .distinct()
                 .toList();
 
+        // Set 변환
         Set<String> existingUrls = new HashSet<>(newsRepository.findExistingUrls(urlCandidates));
 
         List<Set<String>> tokenizedTitles = newsRepository
@@ -85,6 +86,7 @@ public class NewsCollectorService {
             String url = (item.originalLink() != null && !item.originalLink().isBlank())
                     ? item.originalLink() : item.link();
 
+            // O(1) 중복 판별
             if (url == null || url.isBlank() || existingUrls.contains(url)) {
                 skippedCount++;
                 continue;
