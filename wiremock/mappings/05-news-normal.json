@@ -1,0 +1,21 @@
+{
+  "priority": 5,
+  "request": {
+    "method": "POST",
+    "url": "/v1/chat/completions"
+  },
+  "response": {
+    "status": 200,
+    "headers": { "Content-Type": "application/json" },
+    "jsonBody": {
+      "choices": [ {
+        "message": {
+          "role": "assistant",
+          "content": "{\"summary\":[\"정상 요약\"],\"keyPoints\":[\"정상 포인트\"],\"sentiment\":\"POSITIVE\",\"sentimentReason\":\"정상 응답\",\"isStockRelevant\":true}"
+        },
+        "finish_reason": "stop"
+      } ],
+      "usage": { "prompt_tokens": 576, "completion_tokens": 60, "total_tokens": 636 }
+    }
+  }
+}

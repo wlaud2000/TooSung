@@ -1,0 +1,22 @@
+{
+  "priority": 1,
+  "request": {
+    "method": "POST",
+    "url": "/v1/chat/completions",
+    "bodyPatterns": [ { "contains": "[POISON]" } ]
+  },
+  "response": {
+    "status": 200,
+    "headers": { "Content-Type": "application/json" },
+    "jsonBody": {
+      "choices": [ {
+        "message": {
+          "role": "assistant",
+          "content": "{\"summary\":[\"요약1\"],\"keyPoints\":[\"포인트1\"],\"sentiment\":\"MIXED\",\"sentimentReason\":\"enum에 없는 값으로 파싱 실패 유도\",\"isStockRelevant\":true}"
+        },
+        "finish_reason": "stop"
+      } ],
+      "usage": { "prompt_tokens": 576, "completion_tokens": 60, "total_tokens": 636 }
+    }
+  }
+}
