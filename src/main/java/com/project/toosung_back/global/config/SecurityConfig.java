@@ -42,7 +42,8 @@ public class SecurityConfig {
             "/api/v1/auth/signup",
             "/api/v1/auth/reissue",
             "/api/v1/oauth2/**",
-            "/api/news/realestate"
+            "/api/news/realestate",
+            "/actuator/**" // 노출 범위는 application-perf.yml에서만 엶
     };
 
     @Bean

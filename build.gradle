@@ -71,6 +71,10 @@ dependencies {
 
     // jsoup
     implementation 'org.jsoup:jsoup:1.22.1'
+
+
+    // Actuator (측정용, perf 프로파일에서만 노출)
+    implementation 'org.springframework.boot:spring-boot-starter-actuator'
 }
 
 tasks.named('test') {

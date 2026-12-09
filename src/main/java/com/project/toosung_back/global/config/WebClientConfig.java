@@ -2,6 +2,7 @@ package com.project.toosung_back.global.config;
 
 import io.netty.channel.ChannelOption;
 import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.MediaType;
@@ -80,13 +81,14 @@ public class WebClientConfig {
 
     @Bean
     @Qualifier("openAiWebClient")
-    public WebClient openAiWebClient() {
+    public WebClient openAiWebClient(
+            @Value("${openai.base-url:https://api.openai.com}") String openAiBaseUrl) {
         HttpClient httpClient = HttpClient.create()
                 .option(ChannelOption.CONNECT_TIMEOUT_MILLIS, 5000)  // 연결 타임아웃
                 .responseTimeout(Duration.ofSeconds(30));              // 응답 타임아웃 (AI 추론 시간 여유)
 
         return WebClient.builder()
-                .baseUrl("https://api.openai.com")
+                .baseUrl(openAiBaseUrl)   // 기존: .baseUrl("https://api.openai.com")
                 .defaultHeader("Content-Type", MediaType.APPLICATION_JSON_VALUE)
                 .clientConnector(new ReactorClientHttpConnector(httpClient))
                 .codecs(configurer -> configurer

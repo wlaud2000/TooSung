@@ -1,0 +1,23 @@
+# 측정 전용 프로파일. 실행: SPRING_PROFILES_ACTIVE=logging-local,perf
+# 절대 운영/개발 서버에서 켜지 말 것 (Actuator 노출)
+spring:
+  config:
+    activate:
+      on-profile: perf
+
+openai:
+  base-url: http://localhost:8089   # WireMock
+
+scheduler:
+  news:
+    initial-delay: 5000      # 5초
+    fixed-rate: 10000        # 10초 (원래 30분)
+  disclosure:
+    initial-delay: 7000      # 7초
+    fixed-rate: 15000        # 15초 (원래 1시간)
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,metrics,threaddump
