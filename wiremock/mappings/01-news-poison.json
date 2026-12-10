@@ -6,6 +6,7 @@
     "bodyPatterns": [ { "contains": "[POISON]" } ]
   },
   "response": {
+    "fixedDelayMilliseconds": 1500,
     "status": 200,
     "headers": { "Content-Type": "application/json" },
     "jsonBody": {

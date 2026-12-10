@@ -5,6 +5,7 @@
     "url": "/v1/chat/completions"
   },
   "response": {
+    "fixedDelayMilliseconds": 1500,
     "status": 200,
     "headers": { "Content-Type": "application/json" },
     "jsonBody": {
