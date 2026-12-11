@@ -116,9 +116,7 @@ public class NewsAnalysisService {
         String keyPoints = (isRelevant && result.keyPoints() != null && !result.keyPoints().isEmpty())
                 ? String.join("\n", result.keyPoints())
                 : null;
-        Sentiment sentiment = (isRelevant && result.sentiment() != null && !result.sentiment().isBlank())
-                ? Sentiment.valueOf(result.sentiment())
-                : Sentiment.NEUTRAL;
+        Sentiment sentiment = isRelevant ? toSentiment(result.sentiment()) : Sentiment.NEUTRAL;
 
         NewsAnalysis analysis = NewsAnalysis.builder()
                 .news(news)
@@ -133,5 +131,17 @@ public class NewsAnalysisService {
         newsAnalysisRepository.save(analysis);
 
         log.info("[NewsAnalysisService] 분석 저장 완료 - newsId={}, sentiment={}", news.getId(), sentiment);
+    }
+
+    // 스키마로 막혀 있어도, 모델·설정이 바뀌면 이상한 값이 올 수 있음 → 명확한 실패로 처리해 재시도 상한으로 넘김
+    private Sentiment toSentiment(String raw) {
+        if (raw == null || raw.isBlank()) {
+            return Sentiment.NEUTRAL;
+        }
+        try {
+            return Sentiment.valueOf(raw.trim().toUpperCase());
+        } catch (IllegalArgumentException e) {
+            throw new IllegalStateException("허용되지 않은 감성 값: " + raw);
+        }
     }
 }
