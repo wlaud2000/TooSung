@@ -3,6 +3,7 @@ package com.project.toosung_back.domain.news.ai;
 import com.project.toosung_back.global.openai.dto.OpenAiChatRequest;
 
 import java.util.List;
+import java.util.Map;
 
 public class NewsAnalysisPrompt {
 
@@ -30,7 +31,7 @@ public class NewsAnalysisPrompt {
                   - 채용·인사시험·사내 행사·CSR 활동 등 주가와 무관한 내용
                   - 증권사·애널리스트·펀드 등 타 기관이 기사의 주체이며 해당 기업은 분석 대상으로만 언급된 경우 (예: "키움증권, OO 목표주가 상향")
                   - 타 기업 기사에서 해당 기업이 부수적으로 언급만 된 경우
-            - isStockRelevant가 false이면 summary, keyPoints, sentiment, sentimentReason은 빈 값으로 반환
+            - isStockRelevant가 false이면 summary, keyPoints는 빈 배열, sentiment는 "NEUTRAL", sentimentReason은 빈 문자열로 반환
             - summary: 뉴스의 핵심을 투자자 관점에서 3개의 문장으로 요약
             - keyPoints: 투자자가 주목해야 할 핵심 포인트 2~3개
             - sentiment: 아래 기준으로 판단
@@ -39,6 +40,27 @@ public class NewsAnalysisPrompt {
                 NEUTRAL: 단순 현황 보고, 업계 동향, 정보성 기사 등 주가 영향이 불분명하거나 양면적일 때
             - sentimentReason: 위 기준 중 어떤 항목에 해당하는지 포함해 1문장으로 설명
             """;
+
+    // 응답 형식 강제 (OpenAI Structured Outputs). sentiment는 enum으로 3개 값만 허용
+    private static final Map<String, Object> RESPONSE_FORMAT = Map.of(
+            "type", "json_schema",
+            "json_schema", Map.of(
+                    "name", "news_analysis",
+                    "strict", true,
+                    "schema", Map.of(
+                            "type", "object",
+                            "properties", Map.of(
+                                    "isStockRelevant", Map.of("type", "boolean"),
+                                    "summary", Map.of("type", "array", "items", Map.of("type", "string")),
+                                    "keyPoints", Map.of("type", "array", "items", Map.of("type", "string")),
+                                    "sentiment", Map.of("type", "string", "enum", List.of("POSITIVE", "NEGATIVE", "NEUTRAL")),
+                                    "sentimentReason", Map.of("type", "string")
+                            ),
+                            "required", List.of("isStockRelevant", "summary", "keyPoints", "sentiment", "sentimentReason"),
+                            "additionalProperties", false
+                    )
+            )
+    );
 
     private NewsAnalysisPrompt() {}
 
@@ -52,7 +74,8 @@ public class NewsAnalysisPrompt {
                         new OpenAiChatRequest.Message("user", userContent)
                 ),
                 MAX_TOKENS,
-                TEMPERATURE
+                TEMPERATURE,
+                RESPONSE_FORMAT
         );
     }
 }

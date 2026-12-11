@@ -7,3 +7,7 @@ spring:
       logging-local: local, log
       logging-test: test, log
     active: ${SPRING_PROFILES_ACTIVE}
+  task:
+    scheduling:
+      pool:
+        size: 3   # 뉴스·공시·부동산 스케줄이 서로 막지 않게 (기본값 1)

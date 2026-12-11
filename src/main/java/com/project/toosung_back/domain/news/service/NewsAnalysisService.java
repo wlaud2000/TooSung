@@ -5,6 +5,7 @@ import com.project.toosung_back.domain.news.ai.NewsAnalysisPrompt;
 import com.project.toosung_back.domain.news.ai.dto.NewsAnalysisResult;
 import com.project.toosung_back.domain.news.entity.News;
 import com.project.toosung_back.domain.news.entity.NewsAnalysis;
+import com.project.toosung_back.domain.news.enums.AnalysisStatus;
 import com.project.toosung_back.domain.news.enums.Sentiment;
 import com.project.toosung_back.domain.news.repository.NewsAnalysisRepository;
 import com.project.toosung_back.domain.news.repository.NewsRepository;
@@ -29,6 +30,8 @@ import java.util.stream.Collectors;
 public class NewsAnalysisService {
 
     private static final int BATCH_SIZE = 10;
+    private static final int MAX_RETRY = 3;
+    private static final int MAX_ERROR_LENGTH = 500;
 
     private final NewsRepository newsRepository;
     private final NewsStockRepository newsStockRepository;
@@ -40,9 +43,12 @@ public class NewsAnalysisService {
     public void analyzeUnanalyzedNews() {
         int totalSuccess = 0;
         int totalFail = 0;
+        int totalSkipped = 0;
 
         while (true) {
-            List<News> newsList = newsRepository.findUnanalyzedNews(PageRequest.of(0, BATCH_SIZE));
+            // PENDING이고 재시도 한도 안 넘은 뉴스만 (FAILED·PROCESSING·DONE은 안 잡음)
+            List<News> newsList = newsRepository.findAnalysisTargets(
+                    AnalysisStatus.PENDING, MAX_RETRY, PageRequest.of(0, BATCH_SIZE));
             if (newsList.isEmpty()) {
                 break;
             }
@@ -60,18 +66,41 @@ public class NewsAnalysisService {
                     ));
 
             for (News news : newsList) {
+                // 선점: PENDING → PROCESSING 으로 바꾸는 데 성공한 일꾼만 처리
+                int claimed = newsRepository.changeStatusIf(
+                        news.getId(), AnalysisStatus.PENDING, AnalysisStatus.PROCESSING);
+                if (claimed == 0) {
+                    totalSkipped++;   // 다른 일꾼이 먼저 잡음
+                    continue;
+                }
+
                 String stockName = newsIdToStockName.getOrDefault(news.getId(), "알 수 없음");
                 try {
                     analyzeAndSave(news, stockName);
+                    newsRepository.updateAnalysisResult(
+                            news.getId(), AnalysisStatus.DONE, news.getRetryCount(), null);
                     totalSuccess++;
                 } catch (Exception e) {
-                    log.error("[NewsAnalysisService] 분석 실패 - newsId={}, error={}", news.getId(), e.getMessage());
+                    int retryCount = news.getRetryCount() + 1;
+                    AnalysisStatus next = retryCount >= MAX_RETRY ? AnalysisStatus.FAILED : AnalysisStatus.PENDING;
+                    newsRepository.updateAnalysisResult(news.getId(), next, retryCount, truncate(e.getMessage()));
+
+                    log.warn("[NewsAnalysisService] 분석 실패 - newsId={}, retry={}/{}, next={}, error={}",
+                            news.getId(), retryCount, MAX_RETRY, next, e.getMessage());
                     totalFail++;
                 }
             }
         }
 
-        log.info("[NewsAnalysisService] 전체 분석 완료 - 성공: {}건, 실패: {}건", totalSuccess, totalFail);
+        log.info("[NewsAnalysisService] 전체 분석 완료 - 성공: {}건, 실패: {}건, 건너뜀(선점 실패): {}건",
+                totalSuccess, totalFail, totalSkipped);
+    }
+
+    private String truncate(String message) {
+        if (message == null) {
+            return null;
+        }
+        return message.length() <= MAX_ERROR_LENGTH ? message : message.substring(0, MAX_ERROR_LENGTH);
     }
 
     private void analyzeAndSave(News news, String stockName) throws Exception {
@@ -87,9 +116,7 @@ public class NewsAnalysisService {
         String keyPoints = (isRelevant && result.keyPoints() != null && !result.keyPoints().isEmpty())
                 ? String.join("\n", result.keyPoints())
                 : null;
-        Sentiment sentiment = (isRelevant && result.sentiment() != null && !result.sentiment().isBlank())
-                ? Sentiment.valueOf(result.sentiment())
-                : Sentiment.NEUTRAL;
+        Sentiment sentiment = isRelevant ? toSentiment(result.sentiment()) : Sentiment.NEUTRAL;
 
         NewsAnalysis analysis = NewsAnalysis.builder()
                 .news(news)
@@ -104,5 +131,17 @@ public class NewsAnalysisService {
         newsAnalysisRepository.save(analysis);
 
         log.info("[NewsAnalysisService] 분석 저장 완료 - newsId={}, sentiment={}", news.getId(), sentiment);
+    }
+
+    // 스키마로 막혀 있어도, 모델·설정이 바뀌면 이상한 값이 올 수 있음 → 명확한 실패로 처리해 재시도 상한으로 넘김
+    private Sentiment toSentiment(String raw) {
+        if (raw == null || raw.isBlank()) {
+            return Sentiment.NEUTRAL;
+        }
+        try {
+            return Sentiment.valueOf(raw.trim().toUpperCase());
+        } catch (IllegalArgumentException e) {
+            throw new IllegalStateException("허용되지 않은 감성 값: " + raw);
+        }
     }
 }

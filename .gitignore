@@ -40,3 +40,5 @@ out/
 .env
 .env.local
 .env.*.local
+측정/
+.DS_Store
