@@ -4,6 +4,9 @@ spring:
   config:
     activate:
       on-profile: perf
+  datasource:
+    hikari:
+      leak-detection-threshold: 2000   # 커넥션을 2초 넘게 쥐면 스택과 함께 경고 로그
 
 openai:
   base-url: http://localhost:8089   # WireMock
