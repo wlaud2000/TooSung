@@ -1,0 +1,23 @@
+{
+  "priority": 3,
+  "request": {
+    "method": "POST",
+    "url": "/v1/chat/completions",
+    "bodyPatterns": [ { "contains": "섹터별 오늘 뉴스" } ]
+  },
+  "response": {
+    "fixedDelayMilliseconds": 5000,
+    "status": 200,
+    "headers": { "Content-Type": "application/json" },
+    "jsonBody": {
+      "choices": [ {
+        "message": {
+          "role": "assistant",
+          "content": "{\"반도체\":\"측정용 섹터 분석이에요. 분위기는 무난해 보여요.\"}"
+        },
+        "finish_reason": "stop"
+      } ],
+      "usage": { "prompt_tokens": 800, "completion_tokens": 40, "total_tokens": 840 }
+    }
+  }
+}
