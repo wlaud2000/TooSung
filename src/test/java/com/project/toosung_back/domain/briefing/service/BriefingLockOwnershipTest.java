@@ -9,6 +9,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
@@ -56,6 +57,9 @@ class BriefingLockOwnershipTest {
     private final AtomicInteger running = new AtomicInteger();
     private final AtomicInteger maxRunning = new AtomicInteger();
 
+    @Value("${cache.lock.ttl}")
+    int lockTtl;
+
     @BeforeEach
     void setUp() {
         redisUtil.delete(CACHE_KEY);
@@ -71,19 +75,19 @@ class BriefingLockOwnershipTest {
     }
 
     @Test
-    @DisplayName("[Before] AI가 느리지만 성공 — TTL 만료 후 다른 요청이 또 AI 호출")
+    @DisplayName("AI가 느리지만 성공 — TTL 만료 후 다른 요청이 또 AI 호출")
     void slow_success() throws Exception {
         stubGenerate(false);
         Result r = run();
-        print("[Before] AI 1.5초 · 성공 · 락 TTL 1초", r);
+        print("AI 1.5초 · 성공 · 락 TTL " + lockTtl + "초", r);
     }
 
     @Test
-    @DisplayName("[Before] AI가 느리고 실패(타임아웃) — 남의 락 삭제로 AI 호출 연쇄")
+    @DisplayName("AI가 느리고 실패(타임아웃) — 남의 락 삭제로 AI 호출 연쇄")
     void slow_failure() throws Exception {
         stubGenerate(true);
         Result r = run();
-        print("[Before] AI 1.5초 · 실패 · 락 TTL 1초", r);
+        print("AI 1.5초 · 실패 · 락 TTL " + lockTtl + "초", r);
     }
 
     // ── 가짜 AI: 지연 + 동시 실행 수 기록 ─────────────────────────────
