@@ -40,7 +40,7 @@ public class BriefingQueryService {
     private static final String LOCK_KEY_PREFIX  = "briefing:lock:";
     private static final String CHANNEL_PREFIX   = "briefing:ready:";
 
-    @Value("${cache.lock.ttl:30}")
+    @Value("${cache.lock.ttl:45}")
     private int lockTtlSeconds;
 
     private final BriefingGeneratorService briefingGeneratorService;
