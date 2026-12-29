@@ -26,6 +26,9 @@ public class OpenAiClient {
     private static final Duration INITIAL_BACKOFF = Duration.ofSeconds(1);
     private static final Duration MAX_BACKOFF = Duration.ofSeconds(8);
 
+    @Value("${openai.total-timeout-seconds:40}")
+    private long totalTimeoutSeconds;
+
     @Qualifier("openAiWebClient")
     private final WebClient openAiWebClient;
 
@@ -59,6 +62,7 @@ public class OpenAiClient {
                                     "[OpenAiClient] 재시도 {}/{}회 - cause={}",
                                     signal.totalRetries() + 1, MAX_RETRY,
                                     signal.failure().getMessage())))
+                    .timeout(Duration.ofSeconds(totalTimeoutSeconds))   // ← 추가: 재시도까지 합친 전체 상한
                     .block();
 
             validateResponse(response);

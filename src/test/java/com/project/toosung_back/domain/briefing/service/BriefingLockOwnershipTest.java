@@ -37,7 +37,7 @@ import static org.mockito.BDDMockito.given;
  *   - generate 호출 수 (= AI 호출 수)
  *   - 동시에 generate 를 실행한 최대 개수 (락이 제대로 동작하면 1)
  */
-@SpringBootTest(properties = "cache.lock.ttl=1")
+@SpringBootTest(properties = "cache.lock.ttl=2")
 @ActiveProfiles("test")
 class BriefingLockOwnershipTest {
 
