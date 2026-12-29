@@ -11,3 +11,10 @@ spring:
     scheduling:
       pool:
         size: 3   # 뉴스·공시·부동산 스케줄이 서로 막지 않게 (기본값 1)
+
+openai:
+  total-timeout-seconds: 40   # 재시도까지 합친 OpenAI 호출 전체 상한
+
+cache:
+  lock:
+    ttl: 45                   # 브리핑 락 TTL. 위 상한(40초)보다 길어야 작업 중에 락이 안 풀림

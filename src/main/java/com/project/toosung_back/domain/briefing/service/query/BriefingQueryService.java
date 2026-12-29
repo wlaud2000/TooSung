@@ -59,7 +59,8 @@ public class BriefingQueryService {
         if (cached != null) return cached;
 
         String lockKey = LOCK_KEY_PREFIX + memberId;
-        if (redisUtil.setIfAbsent(lockKey, "1", lockTtlSeconds, TimeUnit.SECONDS)) {
+        String token = redisUtil.tryLock(lockKey, lockTtlSeconds, TimeUnit.SECONDS);
+        if (token != null) {
             try {
                 // 락 획득 후 double-check
                 BriefingResDTO.BriefingDetail rechecked = readCache(cacheKey);
@@ -73,7 +74,9 @@ public class BriefingQueryService {
                 log.error("[BriefingQueryService] 브리핑 생성 실패 - memberId={}, error={}", memberId, e.getMessage());
                 return emptyDetail();
             } finally {
-                redisUtil.delete(lockKey);
+                if (!redisUtil.unlock(lockKey, token)) {
+                    log.warn("[BriefingQueryService] 락이 이미 만료돼 다른 요청이 가져감 - 삭제하지 않음, memberId={}", memberId);
+                }
                 stringRedisTemplate.convertAndSend(CHANNEL_PREFIX + memberId, "1");
             }
         }

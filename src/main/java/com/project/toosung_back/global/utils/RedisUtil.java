@@ -3,6 +3,10 @@ package com.project.toosung_back.global.utils;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.redis.core.RedisTemplate;
 import org.springframework.stereotype.Component;
+import java.util.List;
+import java.util.UUID;
+import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.data.redis.core.script.DefaultRedisScript;
 
 import java.util.concurrent.TimeUnit;
 
@@ -11,6 +15,11 @@ import java.util.concurrent.TimeUnit;
 public class RedisUtil {
 
     private final RedisTemplate<String, Object> redisTemplate;
+    private final StringRedisTemplate stringRedisTemplate;
+
+    private static final DefaultRedisScript<Long> UNLOCK_SCRIPT = new DefaultRedisScript<>(
+            "if redis.call('get', KEYS[1]) == ARGV[1] then return redis.call('del', KEYS[1]) else return 0 end",
+            Long.class);
 
     public void save(String key, Object val, Long time, TimeUnit timeUnit) {
         redisTemplate.opsForValue().set(key, val, time, timeUnit);
@@ -31,4 +40,16 @@ public class RedisUtil {
         return Boolean.TRUE.equals(redisTemplate.opsForValue().setIfAbsent(key, value, ttl, timeUnit));
     }
 
+    // 락을 잡으면 토큰을 돌려준다. 못 잡으면 null
+    public String tryLock(String key, long ttl, TimeUnit timeUnit) {
+        String token = UUID.randomUUID().toString();
+        Boolean acquired = stringRedisTemplate.opsForValue().setIfAbsent(key, token, ttl, timeUnit);
+        return Boolean.TRUE.equals(acquired) ? token : null;
+    }
+
+    // 내 토큰일 때만 지운다. 지웠으면 true
+    public boolean unlock(String key, String token) {
+        Long deleted = stringRedisTemplate.execute(UNLOCK_SCRIPT, List.of(key), token);
+        return deleted != null && deleted == 1L;
+    }
 }
