@@ -1,6 +1,6 @@
 package com.project.toosung_back.domain.watchlist.ai;
 
-import com.project.toosung_back.domain.news.entity.NewsAnalysis;
+import com.project.toosung_back.domain.watchlist.dto.SectorSnapshot;
 import com.project.toosung_back.global.openai.dto.OpenAiChatRequest;
 
 import java.util.List;
@@ -29,7 +29,7 @@ public class SectorAnalysisPrompt {
             - 투자 권유 절대 금지
             """;
 
-    public static OpenAiChatRequest build(Map<String, List<NewsAnalysis>> sectorNewsMap) {
+    public static OpenAiChatRequest build(Map<String, List<SectorSnapshot.NewsItem>> sectorNewsMap) {
         String userContent = buildUserContent(sectorNewsMap);
         return new OpenAiChatRequest(
                 MODEL,
@@ -42,15 +42,15 @@ public class SectorAnalysisPrompt {
         );
     }
 
-    private static String buildUserContent(Map<String, List<NewsAnalysis>> sectorNewsMap) {
+    private static String buildUserContent(Map<String, List<SectorSnapshot.NewsItem>> sectorNewsMap) {
         StringBuilder sb = new StringBuilder("[섹터별 오늘 뉴스]\n\n");
 
-        for (Map.Entry<String, List<NewsAnalysis>> entry : sectorNewsMap.entrySet()) {
+        for (Map.Entry<String, List<SectorSnapshot.NewsItem>> entry : sectorNewsMap.entrySet()) {
             sb.append("[").append(entry.getKey()).append(" 섹터]\n");
-            for (NewsAnalysis na : entry.getValue()) {
-                String firstLine = na.getSummary().lines().findFirst().orElse(na.getSummary());
-                sb.append("- [").append(na.getSentiment().name()).append("] ")
-                        .append(na.getNews().getTitle())
+            for (SectorSnapshot.NewsItem item : entry.getValue()) {
+                String firstLine = item.summary().lines().findFirst().orElse(item.summary());
+                sb.append("- [").append(item.sentiment().name()).append("] ")
+                        .append(item.title())
                         .append(": ").append(firstLine).append("\n");
             }
             sb.append("\n");
