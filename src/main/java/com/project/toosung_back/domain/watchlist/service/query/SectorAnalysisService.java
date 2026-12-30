@@ -12,14 +12,18 @@ import com.project.toosung_back.global.openai.dto.OpenAiChatResponse;
 import com.project.toosung_back.global.utils.RedisUtil;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.data.redis.connection.MessageListener;
+import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.data.redis.listener.ChannelTopic;
+import org.springframework.data.redis.listener.RedisMessageListenerContainer;
 import org.springframework.stereotype.Service;
 
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.temporal.ChronoUnit;
 import java.util.*;
-import java.util.concurrent.ThreadLocalRandom;
-import java.util.concurrent.TimeUnit;
+import java.util.concurrent.*;
 import java.util.stream.Collectors;
 
 @Slf4j
@@ -28,6 +32,8 @@ import java.util.stream.Collectors;
 public class SectorAnalysisService {
 
     private static final String CACHE_KEY_PREFIX = "sector-analysis:";
+    private static final String LOCK_KEY_PREFIX  = "sector-analysis:lock:";
+    private static final String CHANNEL_PREFIX   = "sector-analysis:ready:";
 
     private static final String NO_NEWS_MESSAGE   = "오늘 관련 뉴스가 없어요.";
     private static final String AI_FAILED_MESSAGE = "AI 분석을 잠시 불러오지 못했어요. 잠시 후 다시 확인해 주세요.";
@@ -35,10 +41,16 @@ public class SectorAnalysisService {
     // AI 분석이 빠진 결과는 짧게만 캐시: 그 사이엔 AI를 다시 두드리지 않고, 1분 뒤엔 다시 시도
     private static final long INCOMPLETE_CACHE_TTL_SECONDS = 60L;
 
+    // AI 총 타임아웃(40초)보다 길어야 작업 도중 락이 풀리지 않음 (브리핑과 같은 값)
+    @Value("${cache.lock.ttl:45}")
+    private int lockTtlSeconds;
+
     private final SectorDataReader sectorDataReader;
     private final OpenAiClient openAiClient;
     private final ObjectMapper objectMapper;
     private final RedisUtil redisUtil;
+    private final StringRedisTemplate stringRedisTemplate;
+    private final RedisMessageListenerContainer listenerContainer;
 
     /** 응답과 함께 "AI 분석이 다 채워졌는지"를 들고 다니기 위한 내부 결과 */
     private record BuildResult(WatchlistSectorResDTO.SectorAnalysisList dto, boolean complete) {}
@@ -47,24 +59,80 @@ public class SectorAnalysisService {
     public WatchlistSectorResDTO.SectorAnalysisList getSectorAnalysis(Long memberId) {
         String cacheKey = CACHE_KEY_PREFIX + memberId;
 
-        if (redisUtil.hasKey(cacheKey)) {
+        // 캐시 히트 fast-path
+        WatchlistSectorResDTO.SectorAnalysisList cached = readCache(cacheKey);
+        if (cached != null) return cached;
+
+        String lockKey = LOCK_KEY_PREFIX + memberId;
+        String token = redisUtil.tryLock(lockKey, lockTtlSeconds, TimeUnit.SECONDS);
+        if (token != null) {
             try {
-                return objectMapper.readValue(redisUtil.get(cacheKey), WatchlistSectorResDTO.SectorAnalysisList.class);
-            } catch (JsonProcessingException e) {
-                redisUtil.delete(cacheKey);
+                // 락 획득 후 double-check: 앞 요청이 방금 캐시를 채웠을 수 있음
+                WatchlistSectorResDTO.SectorAnalysisList rechecked = readCache(cacheKey);
+                if (rechecked != null) return rechecked;
+
+                SectorSnapshot snapshot = sectorDataReader.read(memberId);   // 트랜잭션은 여기서 끝
+                BuildResult built = buildSectorAnalysis(snapshot);
+
+                if (built.complete()) {
+                    cacheUntilMidnight(cacheKey, built.dto());
+                } else {
+                    log.warn("[SectorAnalysisService] AI 분석이 빠진 결과 - {}초만 캐시, memberId={}", INCOMPLETE_CACHE_TTL_SECONDS, memberId);
+                    cache(cacheKey, built.dto(), INCOMPLETE_CACHE_TTL_SECONDS);
+                }
+                return built.dto();
+            } finally {
+                if (!redisUtil.unlock(lockKey, token)) {
+                    log.warn("[SectorAnalysisService] 락이 이미 만료돼 다른 요청이 가져감 - 삭제하지 않음, memberId={}", memberId);
+                }
+                stringRedisTemplate.convertAndSend(CHANNEL_PREFIX + memberId, "1");
             }
         }
 
-        SectorSnapshot snapshot = sectorDataReader.read(memberId);   // 트랜잭션은 여기서 끝
-        BuildResult built = buildSectorAnalysis(snapshot);
+        return awaitCache(cacheKey, memberId);
+    }
 
-        if (built.complete()) {
-            cacheUntilMidnight(cacheKey, built.dto());
-        } else {
-            log.warn("[SectorAnalysisService] AI 분석이 빠진 결과 - {}초만 캐시, memberId={}", INCOMPLETE_CACHE_TTL_SECONDS, memberId);
-            cache(cacheKey, built.dto(), INCOMPLETE_CACHE_TTL_SECONDS);
+    private WatchlistSectorResDTO.SectorAnalysisList readCache(String cacheKey) {
+        String raw = redisUtil.get(cacheKey);
+        if (raw == null) return null;
+        try {
+            return objectMapper.readValue(raw, WatchlistSectorResDTO.SectorAnalysisList.class);
+        } catch (JsonProcessingException e) {
+            log.warn("[SectorAnalysisService] 캐시 역직렬화 실패, 삭제 후 재생성");
+            redisUtil.delete(cacheKey);
+            return null;
         }
-        return built.dto();
+    }
+
+    /** 락을 못 잡은 요청: 락을 잡은 요청이 끝났다는 신호를 받고 캐시를 읽음 */
+    WatchlistSectorResDTO.SectorAnalysisList awaitCache(String cacheKey, Long memberId) {
+        ChannelTopic topic = new ChannelTopic(CHANNEL_PREFIX + memberId);
+        CompletableFuture<WatchlistSectorResDTO.SectorAnalysisList> future = new CompletableFuture<>();
+
+        MessageListener listener = (message, pattern) -> {
+            WatchlistSectorResDTO.SectorAnalysisList result = readCache(cacheKey);
+            future.complete(result != null ? result : emptyList());
+        };
+
+        listenerContainer.addMessageListener(listener, topic);
+        try {
+            // publish가 subscribe 이전에 발행된 경우 방어
+            WatchlistSectorResDTO.SectorAnalysisList existing = readCache(cacheKey);
+            if (existing != null) return existing;
+
+            return future.get(lockTtlSeconds, TimeUnit.SECONDS);
+        } catch (TimeoutException e) {
+            log.warn("[SectorAnalysisService] Pub/Sub 대기 타임아웃 - memberId={}", memberId);
+            return emptyList();
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return emptyList();
+        } catch (ExecutionException e) {
+            log.warn("[SectorAnalysisService] Pub/Sub 리스너 오류 - memberId={}", memberId);
+            return emptyList();
+        } finally {
+            listenerContainer.removeMessageListener(listener, topic);
+        }
     }
 
     private BuildResult buildSectorAnalysis(SectorSnapshot snapshot) {
@@ -73,7 +141,7 @@ public class SectorAnalysisService {
                 .collect(Collectors.groupingBy(SectorSnapshot.StockInfo::sector));
 
         if (bySector.isEmpty()) {
-            return new BuildResult(WatchlistSectorResDTO.SectorAnalysisList.builder().sectors(List.of()).build(), true);
+            return new BuildResult(emptyList(), true);
         }
 
         // AI 분석 생성 (뉴스 있는 섹터만) — 트랜잭션 밖
@@ -162,5 +230,9 @@ public class SectorAnalysisService {
         } catch (JsonProcessingException e) {
             log.warn("[SectorAnalysisService] 캐시 저장 실패: {}", e.getMessage());
         }
+    }
+
+    private WatchlistSectorResDTO.SectorAnalysisList emptyList() {
+        return WatchlistSectorResDTO.SectorAnalysisList.builder().sectors(List.of()).build();
     }
 }

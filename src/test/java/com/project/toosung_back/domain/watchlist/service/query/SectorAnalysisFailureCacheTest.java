@@ -14,10 +14,14 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.data.redis.listener.RedisMessageListenerContainer;
 
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.TimeUnit;
+import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.anyString;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
@@ -41,13 +45,18 @@ class SectorAnalysisFailureCacheTest {
     @Mock private SectorDataReader sectorDataReader;
     @Mock private OpenAiClient openAiClient;
     @Mock private RedisUtil redisUtil;
+    @Mock private StringRedisTemplate stringRedisTemplate;
+    @Mock private RedisMessageListenerContainer listenerContainer;
 
     private SectorAnalysisService service;
 
     @BeforeEach
     void setUp() {
-        service = new SectorAnalysisService(sectorDataReader, openAiClient, new ObjectMapper(), redisUtil);
-        given(redisUtil.hasKey(any())).willReturn(false);
+        service = new SectorAnalysisService(sectorDataReader, openAiClient, new ObjectMapper(), redisUtil,
+                stringRedisTemplate, listenerContainer);
+        // 캐시는 비어 있음(get → null, mock 기본값). 락은 항상 잡히는 상황
+        given(redisUtil.tryLock(anyString(), anyLong(), any())).willReturn("token");
+        given(redisUtil.unlock(anyString(), anyString())).willReturn(true);
     }
 
     /** 반도체·2차전지에 뉴스가 1건씩, 자동차는 뉴스 없음 */
