@@ -1,4 +1,6 @@
 spring:
+  jpa:
+    open-in-view: false   # 요청 끝까지 영속성 컨텍스트·커넥션을 붙잡지 않게
   config:
     import: classpath:/yaml/
   profiles:
