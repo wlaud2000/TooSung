@@ -1,0 +1,23 @@
+{
+  "priority": 2,
+  "request": {
+    "method": "POST",
+    "url": "/v1/chat/completions",
+    "bodyPatterns": [ { "contains": "newsIds" } ]
+  },
+  "response": {
+    "fixedDelayMilliseconds": 5000,
+    "status": 200,
+    "headers": { "Content-Type": "application/json" },
+    "jsonBody": {
+      "choices": [ {
+        "message": {
+          "role": "assistant",
+          "content": "{\"title\":\"테스트 브리핑\",\"summary\":\"측정용 브리핑이에요.\",\"newsIds\":[]}"
+        },
+        "finish_reason": "stop"
+      } ],
+      "usage": { "prompt_tokens": 1000, "completion_tokens": 50, "total_tokens": 1050 }
+    }
+  }
+}
