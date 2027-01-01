@@ -42,3 +42,4 @@ out/
 .env.*.local
 측정/
 .DS_Store
+.venv-perf/
